@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minecraft マップアート変換</title>
+<style>
+:root { color-scheme: dark; font: 16px/1.6 system-ui,sans-serif; background:#131914; color:#eef4e9 }
+body { max-width:1080px; margin:auto; padding:clamp(16px,5vw,56px) }
+h1 { font-size:clamp(1.65rem,5vw,3rem); line-height:1.15; margin:0 0 1rem }
+h2 { font-size:1.15rem }
+.controls,.panel { background:#1f2921; border:1px solid #3c4d3f; border-radius:14px; padding:20px }
+.controls,.previews { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:16px }
+.controls label { display:grid; gap:6px; align-content:start }
+input,button,select { font:inherit; max-width:100% }
+button { background:#adf289; color:#162015; border:0; border-radius:8px; padding:8px 16px; font-weight:700; cursor:pointer }
+button:disabled { opacity:.45; cursor:default }
+.preview { min-width:0; margin:0 }
+canvas,img { display:block; width:100%; height:auto; max-height:400px; object-fit:contain; background:#152017; border-radius:6px }
+canvas { image-rendering:pixelated }
+figcaption { padding-bottom:8px; font-weight:650 }
+pre { overflow:auto; padding:12px; background:#131914; border-radius:6px }
+[hidden] { display:none !important }
+#placement-viewer { margin-top:24px }
+.placement-tools { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px }
+#placement-canvas { display:block; width:100%; height:clamp(290px,60vh,600px); max-height:none;
+    touch-action:none; cursor:grab; outline-offset:4px }
+#placement-canvas:active { cursor:grabbing }
+#placement-help,#placement-status { font-size:.9rem; margin-bottom:0 }
+</style>
+<script src="halftone.js" defer></script>
+<script src="correction.js" defer></script>
+<script src="placement.js" defer></script>
+<script src="main.js" defer></script>
+<script src="viewer.js" defer></script>
+</head>
+<body>
+<h1>Minecraft マップアート変換</h1>
+<div class="controls">
+<label>元画像 <input type="file" id="image" accept="image/*"></label>
+<label>長辺 <select id="size"></select></label>
+<label>ディザリング <select id="dither">
+<option value="off">オフ</option>
+<option value="bayer">Bayer</option>
+<option value="floyd" selected>Floyd–Steinberg</option>
+<option value="void">Void-and-Cluster</option>
+<option value="ostrom">Ostromoukhov</option>
+<option value="dbs">Direct Binary Search</option>
+<option value="electro">Electrostatic Halftoning（局所近似）</option>
+<option value="neural">Neural Halftoning（小型モデル）</option>
+<option value="differentiable">Differentiable Halftoning（独自実装）</option>
+</select></label>
+<label><span>ディザリング強度 <output id="strength-value" for="strength">75%</output></span>
+<input id="strength" type="range" min="0" max="100" step="5" value="75"></label>
+<label>色補正 <select id="correction">
+<option value="none">なし</option>
+<option value="adaptive" selected>淡色を保持</option>
+<option value="tone">明度カーブ</option>
+<option value="spatial">マルチスケールの色補正</option>
+<option value="chroma">明度を保つ色度補正</option>
+<option value="joint">色選択とディザの近傍最適化</option>
+</select></label>
+<label><span><input type="checkbox" id="smooth-areas" checked> 滑らかな面の粒を抑え、肌の色味を保つ</span></label>
+<label><span><input type="checkbox" id="vary-height" checked> 高さのある3D配置</span></label>
+<button id="convert" disabled>変換する</button>
+</div>
+<p id="method-description"></p>
+<p id="correction-description"></p>
+<p id="status" role="status" aria-live="polite">画像を選んでください。</p>
+<div class="previews">
+<figure class="preview"><figcaption>元画像</figcaption><img id="original" alt="選択した画像" hidden></figure>
+<figure class="preview"><figcaption>リサイズ</figcaption><canvas id="resized" hidden></canvas></figure>
+<figure class="preview"><figcaption>マップ配色</figcaption><canvas id="preview" hidden></canvas></figure>
+</div>
+<section id="output" class="panel" hidden>
+<h2>Java Edition 用データパック</h2>
+<label>対象バージョン <select id="target-version">
+<option value="26.3">26.3（正式版）</option>
+<option value="26.4-pre-2">26.4 Pre-release 2</option>
+</select></label>
+<p>26.3と26.4 Pre-release 2は、配置に使える地図の基本60色が共通です。平面配置は各色の通常の明るさ、3D配置は各色の3段階を使います。</p>
+<button id="download">ZIPをダウンロード</button>
+<p>ZIPをテスト用ワールドの <code>datapacks</code> フォルダーに入れ、オーバーワールドで <code>/reload</code> を実行してください。画像は X=-64、Z=-64 から配置し、設置先のブロックを上書きします。真上に地形や建築物がないワールドで実行してください。</p>
+<label>配置する区画 <select id="tile"></select></label>
+<p>クリエイティブの飛行状態で、区画ごとに以下の2行を順番に実行します。移動後に周囲のチャンクが読み込まれてから2行目を実行してください。縮尺0の地図で確認できます。3D配置の白地は階段状に配置し、高さを戻す地点だけ暗い白になります。</p>
+<pre id="commands"></pre>
+</section>
+<section id="placement-viewer" class="panel" hidden>
+<h2>ブロック配置 3Dビュー</h2>
+<div class="placement-tools">
+<label><input id="optimize-placement" type="checkbox" checked> 高さと隣接を最適化</label>
+<label>表示範囲 <select id="placement-scope"><option value="all">全体</option><option value="tile">選択中の区画</option></select></label>
+<button id="placement-reset" type="button">初期視点</button>
+<button id="placement-top" type="button">真上から</button>
+</div>
+<canvas id="placement-canvas" tabindex="0" aria-label="Minecraftブロック配置の3Dプレビュー" aria-describedby="placement-help"></canvas>
+<p id="placement-help">ドラッグで回転、右ドラッグまたは Shift＋ドラッグで移動、ホイールでズーム。タッチは指1本で回転、2本で移動とピンチ。キーボードは矢印キーと ＋／−。</p>
+<p id="placement-status" role="status"></p>
+<p id="optimization-status" role="status"></p>
+</section>
+</body>
+</html>
