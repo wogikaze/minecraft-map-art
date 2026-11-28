@@ -92,7 +92,7 @@ const maxY = 318;
 const startY = 70;
 
 for (let length = 128; length <= 2048; length += 128) {
-    size.add(new Option(length + " px", length));
+    size.add(new Option(length === 128 ? "128 px（地図1枚幅）" : length + " px", length));
 }
 
 function toOklab(red, green, blue) {
@@ -161,6 +161,7 @@ let imageUrl;
 let resizedImage;
 let revision = 0;
 let result;
+let exportInProgress = false;
 
 function invalidate() {
     revision++;
@@ -175,6 +176,7 @@ imagePicker.addEventListener("change", async () => {
     const job = revision;
     convert.disabled = true;
     original.hidden = true;
+    refreshWorkspace();
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     const file = imagePicker.files[0];
     if (!file) {
@@ -189,6 +191,7 @@ imagePicker.addEventListener("change", async () => {
         await original.decode();
         if (revision !== job) return;
         original.hidden = convert.disabled = false;
+        refreshWorkspace();
         status.textContent = "画像を読み込みました。";
     } catch {
         if (revision === job) status.textContent = "画像を開けませんでした。PNG、JPEG、WebPなどを選んでください。";
@@ -200,6 +203,7 @@ convert.addEventListener("click", async () => {
     invalidate();
     const job = revision;
     convert.disabled = true;
+    refreshWorkspace();
     status.textContent = "変換中…";
     await nextFrame();
     await nextFrame();
@@ -240,6 +244,7 @@ convert.addEventListener("click", async () => {
         showCommands();
         output.hidden = resized.hidden = preview.hidden = false;
         updatePlacementViewer();
+        refreshWorkspace();
         status.textContent = width + " × " + height + " ブロック · " + tiles.length + " 区画";
     } catch (error) {
         status.textContent = "変換できませんでした。 " + error.message;
@@ -388,6 +393,7 @@ correction.addEventListener("change", describeCorrection);
 for (const control of [size, dither, strength, correction, smoothAreas, varyHeight]) {
     control.addEventListener("change", () => {
         if (result) convert.click();
+        else if (control === varyHeight) refreshWorkspace();
     });
 }
 
@@ -467,6 +473,8 @@ function* packEntries({ width, height, blocks, levels, tiles, version = "26.3" }
 
 download.addEventListener("click", async () => {
     const snapshot = result;
+    if (!snapshot || exportInProgress) return;
+    exportInProgress = true;
     const exportPlacement = { ...snapshot, version: targetVersion.value };
     download.disabled = true;
     try {
@@ -488,7 +496,8 @@ download.addEventListener("click", async () => {
     } catch (error) {
         if (snapshot === result) status.textContent = "ZIPを作成できませんでした。 " + error.message;
     } finally {
-        download.disabled = false;
+        exportInProgress = false;
+        refreshWorkspace();
     }
 });
 

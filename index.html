@@ -4,42 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Minecraft マップアート変換</title>
-<style>
-:root { color-scheme: dark; font: 16px/1.6 system-ui,sans-serif; background:#131914; color:#eef4e9 }
-body { max-width:1080px; margin:auto; padding:clamp(16px,5vw,56px) }
-h1 { font-size:clamp(1.65rem,5vw,3rem); line-height:1.15; margin:0 0 1rem }
-h2 { font-size:1.15rem }
-.controls,.panel { background:#1f2921; border:1px solid #3c4d3f; border-radius:14px; padding:20px }
-.controls,.previews { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:16px }
-.controls label { display:grid; gap:6px; align-content:start }
-input,button,select { font:inherit; max-width:100% }
-button { background:#adf289; color:#162015; border:0; border-radius:8px; padding:8px 16px; font-weight:700; cursor:pointer }
-button:disabled { opacity:.45; cursor:default }
-.preview { min-width:0; margin:0 }
-canvas,img { display:block; width:100%; height:auto; max-height:400px; object-fit:contain; background:#152017; border-radius:6px }
-canvas { image-rendering:pixelated }
-figcaption { padding-bottom:8px; font-weight:650 }
-pre { overflow:auto; padding:12px; background:#131914; border-radius:6px }
-[hidden] { display:none !important }
-#placement-viewer { margin-top:24px }
-.placement-tools { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px }
-#placement-canvas { display:block; width:100%; height:clamp(290px,60vh,600px); max-height:none;
-    touch-action:none; cursor:grab; outline-offset:4px }
-#placement-canvas:active { cursor:grabbing }
-#placement-help,#placement-status { font-size:.9rem; margin-bottom:0 }
-</style>
+<link rel="stylesheet" href="style.css">
 <script src="halftone.js" defer></script>
 <script src="correction.js" defer></script>
 <script src="placement.js" defer></script>
 <script src="main.js" defer></script>
 <script src="viewer.js" defer></script>
+<script src="ui.js" defer></script>
 </head>
 <body>
-<h1>Minecraft マップアート変換</h1>
-<div class="controls">
-<label>元画像 <input type="file" id="image" accept="image/*"></label>
-<label>長辺 <select id="size"></select></label>
-<label>ディザリング <select id="dither">
+<div class="app-shell">
+<aside class="sidebar">
+<header>
+<div class="brand"><svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Z M3 7l9 5 9-5 M12 12v10"/></svg><h1>Minecraft Map Art</h1></div>
+<p class="intro">画像を Minecraft のマップアート用のブロック配置に変換します。</p>
+</header>
+<section class="settings-group" aria-labelledby="image-heading">
+<h2 id="image-heading">画像</h2>
+<div class="file-box">
+<label class="file-pick"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m3 15 5-5 4 4 3-3 6 5"/><circle cx="16" cy="8" r="1"/></svg><span class="filename" id="filename">画像を選ぶ</span><input type="file" id="image" accept="image/*" aria-label="画像を選ぶ"></label>
+<button id="clear-image" type="button" class="icon-button" aria-label="画像を取り除く" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+</div>
+</section>
+<section class="settings-group" aria-labelledby="settings-heading">
+<h2 id="settings-heading">変換設定</h2>
+<div class="fields">
+<label class="field"><span>サイズ</span><select id="size"></select></label>
+<label class="field"><span>ディザリング</span><select id="dither">
 <option value="off">オフ</option>
 <option value="bayer">Bayer</option>
 <option value="floyd" selected>Floyd–Steinberg</option>
@@ -50,9 +41,8 @@ pre { overflow:auto; padding:12px; background:#131914; border-radius:6px }
 <option value="neural">Neural Halftoning（小型モデル）</option>
 <option value="differentiable">Differentiable Halftoning（独自実装）</option>
 </select></label>
-<label><span>ディザリング強度 <output id="strength-value" for="strength">75%</output></span>
-<input id="strength" type="range" min="0" max="100" step="5" value="75"></label>
-<label>色補正 <select id="correction">
+<label class="field"><span>強度</span><span class="strength-control"><input id="strength" type="range" min="0" max="100" step="5" value="75" aria-label="ディザリング強度"><output id="strength-value" for="strength">75%</output></span></label>
+<label class="field"><span>色補正</span><select id="correction">
 <option value="none">なし</option>
 <option value="adaptive" selected>淡色を保持</option>
 <option value="tone">明度カーブ</option>
@@ -60,43 +50,69 @@ pre { overflow:auto; padding:12px; background:#131914; border-radius:6px }
 <option value="chroma">明度を保つ色度補正</option>
 <option value="joint">色選択とディザの近傍最適化</option>
 </select></label>
-<label><span><input type="checkbox" id="smooth-areas" checked> 滑らかな面の粒を抑え、肌の色味を保つ</span></label>
-<label><span><input type="checkbox" id="vary-height" checked> 高さのある3D配置</span></label>
-<button id="convert" disabled>変換する</button>
+<label class="field"><span>平滑領域の保護</span><input class="switch" type="checkbox" id="smooth-areas" checked></label>
+<label class="field"><span>高さのある3D配置</span><input class="switch" type="checkbox" id="vary-height" checked></label>
+<label class="field"><span>配置の最適化</span><input class="switch" type="checkbox" id="optimize-placement" checked></label>
 </div>
-<p id="method-description"></p>
-<p id="correction-description"></p>
-<p id="status" role="status" aria-live="polite">画像を選んでください。</p>
-<div class="previews">
-<figure class="preview"><figcaption>元画像</figcaption><img id="original" alt="選択した画像" hidden></figure>
-<figure class="preview"><figcaption>リサイズ</figcaption><canvas id="resized" hidden></canvas></figure>
-<figure class="preview"><figcaption>マップ配色</figcaption><canvas id="preview" hidden></canvas></figure>
-</div>
-<section id="output" class="panel" hidden>
-<h2>Java Edition 用データパック</h2>
-<label>対象バージョン <select id="target-version">
+<button id="convert" class="action primary" disabled><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 4 13 8-13 8V4Z"/></svg> 変換</button>
+<details class="help"><summary>選択中の設定について</summary><p id="method-description"></p><p id="correction-description"></p></details>
+</section>
+<section class="settings-group" aria-labelledby="export-heading">
+<h2 id="export-heading">エクスポート</h2>
+<label class="field"><span>Minecraftのバージョン</span><select id="target-version">
 <option value="26.3">26.3（正式版）</option>
 <option value="26.4-pre-2">26.4 Pre-release 2</option>
 </select></label>
-<p>26.3と26.4 Pre-release 2は、配置に使える地図の基本60色が共通です。平面配置は各色の通常の明るさ、3D配置は各色の3段階を使います。</p>
-<button id="download">ZIPをダウンロード</button>
-<p>ZIPをテスト用ワールドの <code>datapacks</code> フォルダーに入れ、オーバーワールドで <code>/reload</code> を実行してください。画像は X=-64、Z=-64 から配置し、設置先のブロックを上書きします。真上に地形や建築物がないワールドで実行してください。</p>
-<label>配置する区画 <select id="tile"></select></label>
-<p>クリエイティブの飛行状態で、区画ごとに以下の2行を順番に実行します。移動後に周囲のチャンクが読み込まれてから2行目を実行してください。縮尺0の地図で確認できます。3D配置の白地は階段状に配置し、高さを戻す地点だけ暗い白になります。</p>
-<pre id="commands"></pre>
+<button id="download" type="button" class="action secondary" disabled><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></svg> データパックをダウンロード (.zip)</button>
+<div id="output" hidden>
+<label class="field"><span>配置する区画</span><select id="tile"></select></label>
+<p class="command-label">設置コマンド</p>
+<div class="command-box"><pre id="commands"></pre><button id="copy-commands" type="button" class="icon-button" aria-label="設置コマンドをコピー"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></div>
+</div>
+<details class="help"><summary>導入手順・注意事項</summary>
+<p>ZIPをワールドの <code>datapacks</code> に入れ、オーバーワールドで <code>/reload</code> を実行してください。</p>
+<p>クリエイティブの飛行状態で、区画ごとに2行を順に実行します。移動先のチャンクが読み込まれてから2行目を実行してください。</p>
+<p>X=-64、Z=-64 から配置します。設置先のブロックを上書きするので、真上に地形や建築物がないテスト用ワールドで実行してください。縮尺0の地図で確認できます。</p>
+<p>26.3と26.4 Pre-release 2は基本60色が共通です。平面配置は通常の明るさ、3D配置は各色の明暗3段階を使います。</p>
+</details>
 </section>
-<section id="placement-viewer" class="panel" hidden>
-<h2>ブロック配置 3Dビュー</h2>
+<p id="status" role="status" aria-live="polite">画像を選んでください。</p>
+</aside>
+<main class="workspace" aria-label="プレビュー">
+<div class="previews">
+<figure class="panel preview-card"><figcaption>元画像</figcaption>
+<div class="media"><p class="empty" id="original-empty"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m3 15 5-5 4 4 3-3 6 5"/><circle cx="16" cy="8" r="1"/></svg>画像を選択すると表示されます</p><img id="original" alt="選択した画像" hidden></div>
+</figure>
+<figure class="panel preview-card"><figcaption>変換結果 <span id="map-size" class="badge" hidden></span></figcaption>
+<div class="media"><p class="empty" id="preview-empty"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg>変換すると表示されます</p><canvas id="preview" aria-label="変換したマップ配色" hidden></canvas></div>
+</figure>
+<canvas id="resized" hidden></canvas>
+</div>
+<section class="panel" aria-label="配置プレビュー">
+<div class="workspace-tabs" role="tablist" aria-label="プレビュー表示">
+<button type="button" class="workspace-tab" id="tab-placement" role="tab" aria-selected="true" aria-controls="panel-placement"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Z M3 7l9 5 9-5 M12 12v10"/></svg> ブロック配置（3D）</button>
+<button type="button" class="workspace-tab" id="tab-map" role="tab" aria-selected="false" aria-controls="panel-map" tabindex="-1"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg> マップの見た目</button>
+</div>
+<div class="view-panel" id="panel-placement" role="tabpanel" aria-labelledby="tab-placement">
+<div class="stage">
+<p class="empty view-empty" id="placement-empty">変換すると、ブロックの実際の高さを確認できます。</p>
+<div id="placement-viewer" hidden>
 <div class="placement-tools">
-<label><input id="optimize-placement" type="checkbox" checked> 高さと隣接を最適化</label>
-<label>表示範囲 <select id="placement-scope"><option value="all">全体</option><option value="tile">選択中の区画</option></select></label>
-<button id="placement-reset" type="button">初期視点</button>
-<button id="placement-top" type="button">真上から</button>
+<select id="placement-scope" aria-label="3Dの表示範囲"><option value="all">全体</option><option value="tile">選択中の区画</option></select>
+<button id="placement-reset" type="button" class="icon-button" aria-label="初期視点" title="初期視点"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/></svg></button>
+<button id="placement-top" type="button" class="icon-button" aria-label="真上から" title="真上から"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
 </div>
 <canvas id="placement-canvas" tabindex="0" aria-label="Minecraftブロック配置の3Dプレビュー" aria-describedby="placement-help"></canvas>
-<p id="placement-help">ドラッグで回転、右ドラッグまたは Shift＋ドラッグで移動、ホイールでズーム。タッチは指1本で回転、2本で移動とピンチ。キーボードは矢印キーと ＋／−。</p>
-<p id="placement-status" role="status"></p>
-<p id="optimization-status" role="status"></p>
+</div>
+</div>
+<p id="placement-help" class="help" hidden>ドラッグで回転、右ドラッグで移動、ホイールでズーム。タッチは指2本で移動とピンチ。キーボードは矢印キーと ＋／−。</p>
+<div class="view-meta"><p id="placement-status" role="status"></p><p id="optimization-status" role="status"></p></div>
+</div>
+<div class="view-panel" id="panel-map" role="tabpanel" aria-labelledby="tab-map" hidden>
+<div class="map-stage"><p class="empty" id="map-empty">変換するとマップが表示されます。</p><canvas id="map-canvas" aria-label="縮尺0のマッププレビュー" hidden></canvas></div>
+</div>
 </section>
+</main>
+</div>
 </body>
 </html>

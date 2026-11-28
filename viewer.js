@@ -90,7 +90,7 @@ function createPlacementViewer() {
         if (viewerCanvas.width !== width) viewerCanvas.width = width;
         if (viewerCanvas.height !== height) viewerCanvas.height = height;
         gl.viewport(0, 0, width, height);
-        gl.clearColor(0.075, 0.096, 0.082, 1);
+        gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         const {right,up,forward} = axes();
         gl.uniform3fv(uniforms.center, center);
@@ -106,7 +106,7 @@ function createPlacementViewer() {
     function reset(top = false) {
         if (!home) return;
         center = [...home];
-        yaw = top ? 0 : -2.53;
+        yaw = top ? 0 : 0.42;
         pitch = top ? Math.PI / 2 : 0.83;
         const aspect = viewerCanvas.clientWidth / Math.max(1, viewerCanvas.clientHeight);
         distance = extent * 1.85 / Math.min(1, aspect);
