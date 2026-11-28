@@ -166,7 +166,7 @@ let exportInProgress = false;
 function invalidate() {
     revision++;
     result = undefined;
-    output.hidden = resized.hidden = preview.hidden = true;
+    output.hidden = preview.hidden = true;
     updatePlacementViewer();
 }
 
@@ -242,7 +242,7 @@ convert.addEventListener("click", async () => {
         result = { width, height, blocks, levels, originalLevels: levels, tiles, flat: !varyHeight.checked };
         applyPlacementOptimization();
         showCommands();
-        output.hidden = resized.hidden = preview.hidden = false;
+        output.hidden = preview.hidden = false;
         updatePlacementViewer();
         refreshWorkspace();
         status.textContent = width + " × " + height + " ブロック · " + tiles.length + " 区画";
@@ -367,10 +367,14 @@ optimizeToggle.addEventListener("change", () => {
 });
 
 function showCommands() {
-    const { x, z, name } = result.tiles[tilePicker.selectedIndex];
+    const index = tilePicker.selectedIndex;
+    const { x, z } = result.tiles[index];
+    const { groups, groupByTile } = planCommandFiles(result);
+    const group = groups[groupByTile[index]];
+    const args = group.tiles.length > 1 ? " {tile:" + index + "}" : "";
     byId("commands").textContent =
         "/tp @s " + (origin + x + 32) + " " + Math.min(319, placementStats(result.levels, result.width).top + 8) + " " + (origin + z + 32) +
-        "\n/function map_pack:" + name;
+        "\n/function map_pack:" + group.name + args;
 }
 tilePicker.addEventListener("change", () => {
     showCommands();
@@ -442,30 +446,76 @@ async function makeZip(entries, onProgress) {
     return new Blob([...files, ...directory, end.buffer], { type: "application/zip" });
 }
 
-function* packEntries({ width, height, blocks, levels, tiles, version = "26.3" }, countCommands = () => {}) {
-    const format = releaseFormats[version];
+function tileRectangles({width, height, blocks, levels}, {x, z}) {
+    const tileWidth = Math.min(tileSize, width - x);
+    const tileHeight = Math.min(tileSize, height - z);
+    const keys = new Uint32Array(tileWidth * tileHeight);
+    for (let row = 0; row < tileHeight; row++) {
+        for (let col = 0; col < tileWidth; col++) {
+            const index = (z + row) * width + x + col;
+            keys[row * tileWidth + col] = levels[index] * 256 + Math.floor(blocks[index] / 3);
+        }
+    }
+    return placementRectangles(keys, tileWidth, tileHeight);
+}
+
+const commandPlans = new WeakMap();
+
+function planCommandFiles(placement) {
+    const existing = commandPlans.get(placement.levels);
+    if (existing) return existing;
+    // Reserve room below Minecraft's command-sequence limit for dispatch and execution.
+    const budget = 12000;
+    const counts = placement.tiles.map((tile, index) => ({
+        index, lines: tileRectangles(placement, tile).length
+    })).sort((a, b) => b.lines - a.lines || a.index - b.index);
+    const groups = [];
+    const groupByTile = new Uint16Array(counts.length);
+    for (const {index, lines} of counts) {
+        let best = -1, spare = Infinity;
+        for (let i = 0; i < groups.length; i++) {
+            const left = budget - groups[i].lines - lines;
+            if (left >= 0 && left < spare) {
+                spare = left;
+                best = i;
+            }
+        }
+        if (best === -1) {
+            best = groups.length;
+            groups.push({name: best === 0 ? "place" : "place_" + (best + 1), tiles: [], lines: 0});
+        }
+        const group = groups[best];
+        group.lines += lines;
+        group.tiles.push(index);
+        groupByTile[index] = best;
+    }
+    const plan = {groups, groupByTile};
+    commandPlans.set(placement.levels, plan);
+    return plan;
+}
+
+function* packEntries(placement, countCommands = () => {}) {
+    const format = releaseFormats[placement.version ?? "26.3"];
     yield ["pack.mcmeta", JSON.stringify({
         pack: { min_format: format, max_format: format, description: "Minecraft Map Art" }
     })];
-    for (const { x, z, name } of tiles) {
-        const tileWidth = Math.min(tileSize, width - x);
-        const tileHeight = Math.min(tileSize, height - z);
-        const keys = new Uint32Array(tileWidth * tileHeight);
-        for (let row = 0; row < tileHeight; row++) {
-            for (let col = 0; col < tileWidth; col++) {
-                const index = (z + row) * width + x + col;
-                // Shades of the same block use the same command when their absolute Y matches.
-                keys[row * tileWidth + col] = levels[index] * 256 + Math.floor(blocks[index] / 3);
+    for (const {name, tiles} of planCommandFiles(placement).groups) {
+        const shared = tiles.length > 1;
+        const lines = shared ? ["$data modify storage map_pack:placement tile set value $(tile)"] : [];
+        for (const index of tiles) {
+            const tile = placement.tiles[index];
+            const guard = shared ? "execute if data storage map_pack:placement {tile:" + index + "} run " : "";
+            for (const {key, x0, z0, x1, z1} of tileRectangles(placement, tile)) {
+                const y = key >>> 8;
+                const material = "minecraft:" + palette[(key & 255) * 3].block;
+                const point = (dx, dz) => (origin + tile.x + dx) + " " + y + " " + (origin + tile.z + dz);
+                const command = x0 === x1 && z0 === z1
+                    ? "setblock " + point(x0, z0) + " " + material
+                    : "fill " + point(x0, z0) + " " + point(x1, z1) + " " + material + " replace";
+                lines.push(guard + command);
             }
         }
-        const lines = placementRectangles(keys, tileWidth, tileHeight).map(({key, x0, z0, x1, z1}) => {
-            const y = key >>> 8;
-            const material = "minecraft:" + palette[(key & 255) * 3].block;
-            const point = (dx, dz) => (origin + x + dx) + " " + y + " " + (origin + z + dz);
-            return x0 === x1 && z0 === z1
-                ? "setblock " + point(x0, z0) + " " + material
-                : "fill " + point(x0, z0) + " " + point(x1, z1) + " " + material + " replace";
-        });
+        if (shared) lines.push("data remove storage map_pack:placement tile");
         countCommands(lines.length);
         yield ["data/map_pack/function/" + name + ".mcfunction", lines.join("\n") + "\n"];
     }
@@ -478,9 +528,10 @@ download.addEventListener("click", async () => {
     const exportPlacement = { ...snapshot, version: targetVersion.value };
     download.disabled = true;
     try {
+        const fileCount = planCommandFiles(exportPlacement).groups.length;
         let commands = 0;
         const blob = await makeZip(packEntries(exportPlacement, count => { commands += count; }), count => {
-            if (snapshot === result) status.textContent = "ZIPを作成中… " + count + " / " + (snapshot.tiles.length + 1);
+            if (snapshot === result) status.textContent = "ZIPを作成中… " + count + " / " + (fileCount + 1);
         });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -490,8 +541,8 @@ download.addEventListener("click", async () => {
         setTimeout(() => URL.revokeObjectURL(url), 30_000);
         if (snapshot === result) {
             const total = (snapshot.width * snapshot.height).toLocaleString("ja-JP");
-            status.textContent = "データパックを保存しました。配置コマンド " + total +
-                " → " + commands.toLocaleString("ja-JP") + " 行。";
+            status.textContent = "データパックを保存しました。関数ファイル " + snapshot.tiles.length +
+                " → " + fileCount + " ／ コマンド " + total + " → " + commands.toLocaleString("ja-JP") + " 行。";
         }
     } catch (error) {
         if (snapshot === result) status.textContent = "ZIPを作成できませんでした。 " + error.message;

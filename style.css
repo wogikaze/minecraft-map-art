@@ -17,7 +17,7 @@ button, select { cursor: pointer }
 button:disabled, select:disabled { cursor: default; opacity: .52 }
 button, select, input[type="range"], summary { accent-color: var(--accent) }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
-[hidden] { display: none !important }
+[hidden], #resized { display: none !important }
 .app-shell { display: grid; grid-template-columns: clamp(300px, 27vw, 420px) minmax(0,1fr); min-height: 100vh }
 .sidebar { padding: 30px clamp(20px, 2.3vw, 35px); border-right: 1px solid #e5e7f2; background: #f8f8fc }
 .brand { display: flex; align-items: center; gap: 12px }
