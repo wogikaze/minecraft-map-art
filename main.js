@@ -72,6 +72,7 @@ const size = byId("size");
 const dither = byId("dither");
 const correction = byId("correction");
 const smoothAreas = byId("smooth-areas");
+const smoothGradients = byId("smooth-gradients");
 const strength = byId("strength");
 const convert = byId("convert");
 const status = byId("status");
@@ -228,7 +229,7 @@ convert.addEventListener("click", async () => {
         const art = context.createImageData(width, height);
         const blocks = new Uint8Array(width * height);
         const levels = new Uint16Array(width * height);
-        renderMap(resizedImage.data, art.data, width, height, blocks, levels, dither.value, Number(strength.value) / 100, correction.value, smoothAreas.checked, varyHeight.checked);
+        renderMap(resizedImage.data, art.data, width, height, blocks, levels, dither.value, Number(strength.value) / 100, correction.value, smoothAreas.checked, varyHeight.checked, smoothGradients.checked);
         context.putImageData(art, 0, 0);
         const tiles = [];
         tilePicker.replaceChildren();
@@ -254,10 +255,11 @@ convert.addEventListener("click", async () => {
 });
 
 const floydCoefficients = [7 / 16, 3 / 16, 5 / 16, 1 / 16];
-function renderMap(pixels, art, width, height, blocks, levels, method, amount = 0.75, correctionMode = "none", protectSmooth = false, useHeight = true) {
+function renderMap(pixels, art, width, height, blocks, levels, method, amount = 0.75, correctionMode = "none", protectSmooth = false, useHeight = true, useGradients = false) {
     const source = pixels;
     pixels = correctColors(source, width, height, correctionMode);
     const factors = protectSmooth ? smoothAreaStrength(source, width, height) : null;
+    const gradientMask = useGradients ? smoothGradientMask(source, width, height) : null;
     const bias = amount > 0 ? halftoneBias(method, pixels, width, height) : null;
     const diffuse = amount > 0 && (method === "floyd" || method === "ostrom");
     const columnY = new Uint16Array(width).fill(startY);
@@ -288,8 +290,11 @@ function renderMap(pixels, art, width, height, blocks, levels, method, amount = 
             let color;
             const isPaper = paperWhite(source[offset], source[offset + 1], source[offset + 2]);
             let reset = useHeight && isPaper && columnY[x] >= resetAt[x];
+            const blend = !isPaper && gradientMask && gradientMask[index];
             if (isPaper) {
                 color = white + (!useHeight ? 1 : reset ? 2 : 0);
+            } else if (blend) {
+                color = gradientColor(source[offset], source[offset + 1], source[offset + 2], allowed, x, z);
             } else {
                 const red = source[offset], green = source[offset + 1], blue = source[offset + 2];
                 const softWarm = correctionMode !== "none" && factor < 0.46 && red >= 175 &&
@@ -314,7 +319,7 @@ function renderMap(pixels, art, width, height, blocks, levels, method, amount = 
             levels[index] = columnY[x];
             art.set(rgb, offset);
             art[offset + 3] = 255;
-            if (diffuse && !isPaper) {
+            if (diffuse && !isPaper && !blend) {
                 const luminance = Math.round(
                     pixels[offset] * 0.2126 + pixels[offset + 1] * 0.7152 + pixels[offset + 2] * 0.0722);
                 const weights = method === "ostrom"
@@ -336,7 +341,7 @@ function renderMap(pixels, art, width, height, blocks, levels, method, amount = 
         [current, next] = [next, current];
         next.fill(0);
     }
-    if (correctionMode === "joint") refinePalette(source, art, width, height, blocks, factors);
+    if (correctionMode === "joint") refinePalette(source, art, width, height, blocks, factors, gradientMask);
 }
 
 function applyPlacementOptimization() {
@@ -394,7 +399,7 @@ function describeCorrection() {
 }
 describeCorrection();
 correction.addEventListener("change", describeCorrection);
-for (const control of [size, dither, strength, correction, smoothAreas, varyHeight]) {
+for (const control of [size, dither, strength, correction, smoothAreas, varyHeight, smoothGradients]) {
     control.addEventListener("change", () => {
         if (result) convert.click();
         else if (control === varyHeight) refreshWorkspace();

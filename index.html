@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Minecraft マップアート変換</title>
-<link rel="stylesheet" href="style.css?v=20261128-2">
-<script src="halftone.js?v=20261128-2" defer></script>
-<script src="correction.js?v=20261128-2" defer></script>
-<script src="placement.js?v=20261128-2" defer></script>
-<script src="main.js?v=20261128-2" defer></script>
-<script src="viewer.js?v=20261128-2" defer></script>
-<script src="ui.js?v=20261128-2" defer></script>
+<link rel="stylesheet" href="style.css?v=20261129-1">
+<script src="halftone.js?v=20261129-1" defer></script>
+<script src="correction.js?v=20261129-1" defer></script>
+<script src="placement.js?v=20261129-1" defer></script>
+<script src="main.js?v=20261129-1" defer></script>
+<script src="viewer.js?v=20261129-1" defer></script>
+<script src="ui.js?v=20261129-1" defer></script>
 </head>
 <body>
 <div class="app-shell">
@@ -52,10 +52,11 @@
 </select></label>
 <label class="field"><span>平滑領域の保護</span><input class="switch" type="checkbox" id="smooth-areas" checked></label>
 <label class="field"><span>高さのある3D配置</span><input class="switch" type="checkbox" id="vary-height" checked></label>
+<label class="field"><span>空・グラデーション補正</span><input class="switch" type="checkbox" id="smooth-gradients" checked></label>
 <label class="field"><span>配置の最適化</span><input class="switch" type="checkbox" id="optimize-placement" checked></label>
 </div>
 <button id="convert" class="action primary" disabled><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 4 13 8-13 8V4Z"/></svg> 変換</button>
-<details class="help"><summary>選択中の設定について</summary><p id="method-description"></p><p id="correction-description"></p></details>
+<details class="help"><summary>選択中の設定について</summary><p id="method-description"></p><p id="correction-description"></p><p>空・グラデーション補正は、滑らかな領域で近い2つのブロック色を混ぜて中間色を表します。</p></details>
 </section>
 <section class="settings-group" aria-labelledby="export-heading">
 <h2 id="export-heading">エクスポート</h2>

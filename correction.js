@@ -70,10 +70,10 @@ function correctColors(source, width, height, method) {
     return pixels;
 }
 
-function refinePalette(source, art, width, height, blocks, factors) {
+function refinePalette(source, art, width, height, blocks, factors, gradientMask) {
     for (let i = 0; i < blocks.length; i++) {
         const k = i * 4;
-        if (paperWhite(source[k], source[k + 1], source[k + 2])) continue;
+        if (gradientMask?.[i] || paperWhite(source[k], source[k + 1], source[k + 2])) continue;
         const current = palette[blocks[i]];
         const x = i % width, y = Math.floor(i / width);
         const neighbors = [];
@@ -121,4 +121,76 @@ function smoothAreaStrength(source, width, height) {
         factors[i] = 1 - smooth * (0.65 + 0.31 * warm);
     }
     return factors;
+}
+
+// Prefer smooth ramps with measurable variation and leave warm flat fills and sharp edges alone.
+function smoothGradientMask(source, width, height) {
+    const mask = new Uint8Array(width * height);
+    for (let z = 1; z < height - 1; z++) {
+        for (let x = 1; x < width - 1; x++) {
+            const index = z * width + x, offset = index * 4;
+            const r = source[offset], g = source[offset + 1], b = source[offset + 2];
+            if (Math.max(r, g, b) < 42 || (r - g > 9 && r - b > 11 && g - b > 1 && r > 185)) continue;
+            let edge = 0, gradient = 0;
+            const farLeft = x > 3 ? offset - 16 : offset - 4;
+            const farRight = x + 4 < width ? offset + 16 : offset + 4;
+            const farAbove = z > 3 ? offset - width * 16 : offset - width * 4;
+            const farBelow = z + 4 < height ? offset + width * 16 : offset + width * 4;
+            for (let c = 0; c < 3; c++) {
+                const k = offset + c, value = source[k];
+                edge = Math.max(edge, Math.abs(value - source[k - 4]), Math.abs(value - source[k + 4]),
+                    Math.abs(value - source[k - width * 4]), Math.abs(value - source[k + width * 4]));
+                gradient = Math.max(gradient, Math.abs(source[farLeft + c] - source[farRight + c]),
+                    Math.abs(source[farAbove + c] - source[farBelow + c]));
+            }
+            mask[index] = Number(edge <= 13 && gradient >= 2 && gradient <= 42);
+        }
+    }
+    return mask;
+}
+
+const gradientPairs = new Uint32Array(64 ** 3 * 4);
+
+function gradientColor(r, g, b, allowed, x, z) {
+    const key = ((((r >> 2) * 64 + (g >> 2)) * 64 + (b >> 2)) * 4) + (allowed === 4 ? 3 : allowed);
+    let pair = gradientPairs[key];
+    if (!pair) {
+        // Cache fits at the RGB bin center to keep adjacent pixels consistent.
+        const [l, a, c] = toOklab((r & 252) + 1.5, (g & 252) + 1.5, (b & 252) + 1.5);
+        const candidates = [];
+        const chromaWeight = 1.5;
+        for (let i = 0; i < palette.length; i++) {
+            const {lab: [pl, pa, pc], step} = palette[i];
+            if ((allowed === 1 && step < 0) || (allowed === 2 && step > 0) || (allowed === 4 && step !== 0)) continue;
+            const error = (pl - l) ** 2 + chromaWeight * ((pa - a) ** 2 + (pc - c) ** 2);
+            if (candidates.length === 8 && error >= candidates[7].error) continue;
+            let at = candidates.length;
+            while (at && candidates[at - 1].error > error) at--;
+            candidates.splice(at, 0, {i, error});
+            if (candidates.length > 8) candidates.pop();
+        }
+        let first = candidates[0].i, second = first, ratio = 0, best = candidates[0].error;
+        for (let i = 0; i + 1 < candidates.length; i++) {
+            for (let j = i + 1; j < candidates.length; j++) {
+                const left = candidates[i], right = candidates[j];
+                const [ll, la, lc] = palette[left.i].lab, [rl, ra, rc] = palette[right.i].lab;
+                const dl = rl - ll, da = ra - la, dc = rc - lc;
+                const separation = dl ** 2 + chromaWeight * (da ** 2 + dc ** 2);
+                if (separation === 0) continue;
+                const t = ((l - ll) * dl + chromaWeight * ((a - la) * da + (c - lc) * dc)) / separation;
+                if (t <= 0.025 || t >= 0.975) continue;
+                const error = (ll + t * dl - l) ** 2 +
+                    chromaWeight * ((la + t * da - a) ** 2 + (lc + t * dc - c) ** 2) +
+                    0.065 * separation * t * (1 - t);
+                if (error >= best) continue;
+                best = error;
+                first = left.i;
+                second = right.i;
+                ratio = Math.round(t * 255);
+            }
+        }
+        pair = gradientPairs[key] = 1 + first + (second << 8) + (ratio << 16);
+    }
+    const value = pair - 1;
+    return maskThreshold(x, z) * 255 < (value >>> 16) ? (value >>> 8) & 255 : value & 255;
 }
